@@ -124,7 +124,7 @@ Na MVP implementujemy **wyłącznie `classic`**. Każda partia zapisuje `ruleset
 
 ## 11. Decyzje przyszłych etapów
 
-1. Czy interfejs ma umożliwiać anulowanie wyboru **przed** zatwierdzeniem fazy (UX), przy nieodwracalnych akcjach po zatwierdzeniu.
+1. Interfejs wysyła decyzję od razu po kliknięciu legalnego pola (lub po wskazaniu białej kości, jeśli wybór jest niejednoznaczny). Nie ma dodatkowego zatwierdzania ani anulowania wysłanej decyzji.
 2. Czy symulator ma modelować przeciwników jako osobnych agentów od pierwszej iteracji (rekomendacja: tak).
 
 **Zasada:** nie dopasowujemy reguł do zachowania testów; testy mają wynikać z zatwierdzonej specyfikacji.

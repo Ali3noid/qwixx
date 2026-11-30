@@ -3,11 +3,9 @@
 
   import GameBoard from '#lib/components/GameBoard.svelte';
   import { getLegalActions, getScores, getWinners, type GameState, type PlayerAction } from '../../../engine/index.js';
-  import { playerActionId } from '#lib/game/session.js';
   import type { ActionData, PageData } from './$types.js';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
-  let selectedAction = $state<PlayerAction | null>(null);
   let submittedAction = $state<PlayerAction | null>(null);
   let feedback = $state<string | null>(null);
   let sending = $state(false);
@@ -23,7 +21,6 @@
     };
   });
   const legalActions = $derived(gameState && data.view ? getLegalActions(gameState, data.view.participantId) : []);
-  const currentSelection = $derived(selectedAction && legalActions.some((candidate) => playerActionId(candidate) === playerActionId(selectedAction!)) ? selectedAction : null);
   const pendingAction = $derived(
     submittedAction?.type === 'MARK_WHITE' && gameState?.pendingWhiteDecisions[data.view?.participantId ?? '']
       ? submittedAction
@@ -53,7 +50,6 @@
     });
     if (!response.ok) feedback = (await response.json()).message ?? 'Nie udało się zatwierdzić ruchu.';
     else submittedAction = action;
-    selectedAction = null;
     sending = false;
     await invalidateAll();
   }
@@ -116,7 +112,7 @@
               {:else}<h2>Koniec gry</h2><p>Wygrywa: {getWinners(gameState).map((player) => names[player.id]).join(', ')}</p>{/if}
             </div>
             {#if legalActions.length > 0}
-              <div class="actions"><button class="pass" disabled={sending} onclick={() => submit(legalActions.find((action) => action.type.startsWith('PASS')) ?? null)}>Pasuję</button><button disabled={!currentSelection || sending} onclick={() => submit(currentSelection)}>Zatwierdź</button></div>
+              <div class="actions"><button class="pass" disabled={sending} onclick={() => submit(legalActions.find((action) => action.type.startsWith('PASS')) ?? null)}>Pasuję</button></div>
             {/if}
           </div>
           {#if feedback}<p class="error" role="alert">{feedback}</p>{/if}
@@ -124,7 +120,7 @@
             <span class="die white">{gameState.dice?.white1}</span><span class="die white">{gameState.dice?.white2}</span>
             {#each Object.entries(gameState.dice?.colors ?? {}) as [color, value]}<span class={`die ${color}`}>{value}</span>{/each}
           </div>
-          <GameBoard state={gameState} playerId={data.view.participantId} displayName={names[data.view.participantId]} {legalActions} {selectedAction} {pendingAction} onSelect={(action) => selectedAction = action} />
+          <GameBoard state={gameState} playerId={data.view.participantId} displayName={names[data.view.participantId]} {legalActions} {pendingAction} onAction={submit} />
         </section>
       {/if}
     </div>

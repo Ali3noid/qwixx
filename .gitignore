@@ -5,6 +5,7 @@ node_modules/
 coverage/
 .vitest/
 .vitest-cache/
+.verification/
 
 # TypeScript and build output
 dist/

@@ -9,7 +9,7 @@ const ROLL: DiceRoll = { white1: 1, white2: 1, colors: { red: 1, yellow: 2, gree
 afterEach(cleanup);
 
 describe('GameBoard', () => {
-  it('only enables fields backed by a legal engine action', () => {
+  it('submits a legal engine action immediately after its field is clicked', async () => {
     const state = applyAction(createGame(['a', 'b']), { type: 'ROLL', dice: ROLL });
     const select = vi.fn();
 
@@ -17,13 +17,16 @@ describe('GameBoard', () => {
       state,
       playerId: 'a',
       legalActions: getLegalActions(state, 'a'),
-      selectedAction: null,
-      onSelect: select,
+      onAction: select,
     });
 
     expect((screen.getByRole('button', { name: 'Czerwony 2' }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole('button', { name: 'Czerwony 3' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('0 pkt')).not.toBeNull();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Czerwony 2' }));
+
+    expect(select).toHaveBeenCalledWith({ type: 'MARK_WHITE', playerId: 'a', row: 'red' });
   });
 
   it('shows the engine-calculated score for every row', () => {
@@ -39,8 +42,7 @@ describe('GameBoard', () => {
       state,
       playerId: 'a',
       legalActions: [],
-      selectedAction: null,
-      onSelect: vi.fn(),
+      onAction: vi.fn(),
     });
 
     expect(screen.getByLabelText('Czerwony: 3 pkt')).not.toBeNull();
@@ -62,8 +64,7 @@ describe('GameBoard', () => {
       state,
       playerId: 'a',
       legalActions: [],
-      selectedAction: null,
-      onSelect: vi.fn(),
+      onAction: vi.fn(),
     });
 
     expect(screen.getByRole('button', { name: 'Czerwony 2' }).classList.contains('skipped')).toBe(true);
@@ -78,9 +79,8 @@ describe('GameBoard', () => {
       state,
       playerId: 'a',
       legalActions: [],
-      selectedAction: null,
       pendingAction: { type: 'MARK_WHITE', playerId: 'a', row: 'red' },
-      onSelect: vi.fn(),
+      onAction: vi.fn(),
     });
 
     expect(screen.getByRole('button', { name: 'Czerwony 2' }).classList.contains('marked')).toBe(true);
@@ -96,8 +96,7 @@ describe('GameBoard', () => {
       state,
       playerId: 'a',
       legalActions: getLegalActions(state, 'a'),
-      selectedAction: null,
-      onSelect: select,
+      onAction: select,
     });
 
     await fireEvent.click(screen.getByRole('button', { name: 'Czerwony 2' }));

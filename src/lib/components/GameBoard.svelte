@@ -1,18 +1,17 @@
 <script lang="ts">
   import { CLASSIC_ROW_VALUES, calculateRowScore, getScores, type GameState, type PlayerAction, type RowColor } from '../../engine';
-  import { actionValue, playerActionId, rowLabels } from '../game/session';
+  import { actionValue, rowLabels } from '../game/session';
 
   interface Props {
     state: GameState;
     playerId: string;
     displayName?: string;
     legalActions: readonly PlayerAction[];
-    selectedAction: PlayerAction | null;
     pendingAction?: PlayerAction | null;
-    onSelect: (action: PlayerAction) => void;
+    onAction: (action: PlayerAction) => void;
   }
 
-  let { state: gameState, playerId, displayName = playerId, legalActions, selectedAction, pendingAction = null, onSelect }: Props = $props();
+  let { state: gameState, playerId, displayName = playerId, legalActions, pendingAction = null, onAction }: Props = $props();
   let choiceActions = $state<PlayerAction[]>([]);
 
   const colorClass: Record<RowColor, string> = {
@@ -26,7 +25,7 @@
   function selectCell(actions: PlayerAction[]): void {
     if (actions.length === 1) {
       choiceActions = [];
-      onSelect(actions[0]!);
+      onAction(actions[0]!);
       return;
     }
     choiceActions = actions;
@@ -34,11 +33,7 @@
 
   function selectChoice(action: PlayerAction): void {
     choiceActions = [];
-    onSelect(action);
-  }
-
-  function isSelected(action: PlayerAction): boolean {
-    return selectedAction !== null && playerActionId(action) === playerActionId(selectedAction);
+    onAction(action);
   }
 
   const player = $derived(gameState.players.find((candidate) => candidate.id === playerId)!);
@@ -71,7 +66,6 @@
               class:marked
               class:skipped
               class:legal={choices.length > 0}
-              class:selected={choices.some(isSelected)}
               disabled={choices.length === 0}
               aria-label={`${rowLabels[color]} ${value}`}
               onclick={() => selectCell(choices)}
@@ -132,7 +126,6 @@
   .cells button.skipped { background: color-mix(in srgb, var(--cell) 52%, #26302c); color: color-mix(in srgb, var(--ink) 48%, #26302c); opacity: .78; }
   .cells button.skipped::after { background: color-mix(in srgb, var(--row-dark) 78%, #101513); border-radius: 999px; content: ''; height: .22rem; left: .38rem; position: absolute; right: .38rem; top: 50%; transform: rotate(-4deg); }
   .cells button.legal { background: color-mix(in srgb, var(--row-dark) 68%, #6b7470); box-shadow: 0 0 0 3px #101513, 0 0 0 6px #fff; color: white; cursor: pointer; outline: 2px solid var(--row-dark); outline-offset: 5px; transform: translateY(-2px); z-index: 1; }
-  .cells button.selected { background: var(--row-dark); color: white; outline: 3px solid white; outline-offset: 2px; }
   .lock { align-items: center; background: color-mix(in srgb, var(--cell) 82%, white); border-radius: 50%; color: var(--ink); display: grid; place-items: center; }
   .lock svg { fill: none; height: 1.65rem; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.2; width: 1.65rem; }
   .lock.earned { background: var(--row-dark); color: white; }
