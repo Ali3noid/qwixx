@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invalidateAll } from '$app/navigation';
+  import { onMount } from 'svelte';
 
   import GameBoard from '#lib/components/GameBoard.svelte';
   import { getLegalActions, getScores, getWinners, type GameState, type PlayerAction } from '../../../engine/index.js';
@@ -28,10 +29,17 @@
   );
   const scores = $derived(gameState ? getScores(gameState) : {});
 
-  $effect(() => {
+  onMount(() => {
     if (!data.view) return;
-    const interval = window.setInterval(() => void invalidateAll(), 2_000);
-    return () => window.clearInterval(interval);
+    const events = new EventSource(`/room/${encodeURIComponent(data.code)}/events`);
+    const refresh = () => void invalidateAll();
+    events.addEventListener('connected', refresh);
+    events.addEventListener('room-changed', refresh);
+    return () => {
+      events.removeEventListener('connected', refresh);
+      events.removeEventListener('room-changed', refresh);
+      events.close();
+    };
   });
 
   async function copyLink(): Promise<void> {

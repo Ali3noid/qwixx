@@ -189,6 +189,16 @@ export class RoomService {
     };
   }
 
+  async watchRoom(
+    code: string,
+    credential: ParticipantCredential,
+    onChange: () => void,
+    onDisconnect: () => void,
+  ): Promise<() => void | Promise<void>> {
+    const { room } = await this.authenticate(code, credential);
+    return this.repository.watchRoom(room.id, onChange, onDisconnect);
+  }
+
   async startGame(code: string, credential: ParticipantCredential): Promise<void> {
     const { room, participant } = await this.authenticate(code, credential);
     if (room.hostParticipantId !== participant.id) {

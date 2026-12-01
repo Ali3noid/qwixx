@@ -1,0 +1,249 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../../../.." && pwd)
+
+usage() {
+  printf '%s\n' \
+    'Usage: control-qwixx <command> <run-dir> [arguments]' \
+    'Commands: start, doctor, create, join-code, join-link, rejoin, play-turn, cleanup, help'
+}
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+require_run_dir() {
+  [ "$#" -ge 1 ] || fail 'missing run directory'
+  RUN_DIR=$1
+  case "$RUN_DIR" in
+    "$REPO_ROOT"/.verification/qwixx-online/*) ;;
+    *) fail 'run directory must be inside .verification/qwixx-online/' ;;
+  esac
+}
+
+require_started() {
+  require_run_dir "$1"
+  [ -s "$RUN_DIR/pid" ] || fail 'run has no recorded PID'
+  [ -s "$RUN_DIR/url" ] || fail 'run has no recorded URL'
+  PID=$(cat "$RUN_DIR/pid")
+  URL=$(cat "$RUN_DIR/url")
+  case "$PID" in *[!0-9]*|'') fail 'recorded PID is invalid' ;; esac
+}
+
+status_from_headers() { awk '/^HTTP\// { status=$2 } END { print status }' "$1"; }
+
+expect_status() {
+  actual=$(status_from_headers "$1")
+  [ "$actual" = "$2" ] || fail "expected HTTP $2, got ${actual:-none} in $1"
+}
+
+expect_text() { grep -Fq -- "$2" "$1" || fail "missing '$2' in $1"; }
+
+room_code() {
+  [ -s "$RUN_DIR/room-code.txt" ] || fail 'room code is missing; create a room first'
+  cat "$RUN_DIR/room-code.txt"
+}
+
+actor_cookie() { printf '%s/%s.cookies' "$RUN_DIR" "$1"; }
+
+render_room() {
+  actor=$1
+  output=$2
+  code=$(room_code)
+  cookie=$(actor_cookie "$actor")
+  [ -s "$cookie" ] || fail "cookie jar for actor '$actor' is missing"
+  curl -sS -D "$RUN_DIR/evidence/$output.headers" -o "$RUN_DIR/evidence/$output.html" -b "$cookie" -c "$cookie" "$URL/room/$code"
+  expect_status "$RUN_DIR/evidence/$output.headers" 200
+}
+
+post_json() {
+  actor=$1
+  name=$2
+  payload=$3
+  code=$(room_code)
+  cookie=$(actor_cookie "$actor")
+  curl -sS -D "$RUN_DIR/evidence/$name.headers" -o "$RUN_DIR/evidence/$name.body" -b "$cookie" -c "$cookie" -H 'content-type: application/json' --data "$payload" "$URL/room/$code"
+}
+
+wait_for_text() {
+  file=$1
+  expected=$2
+  attempts=0
+  while ! grep -Fq -- "$expected" "$file" 2>/dev/null; do
+    attempts=$((attempts + 1))
+    [ "$attempts" -lt 100 ] || fail "timed out waiting for '$expected' in $file"
+    sleep 0.05
+  done
+}
+
+start_sse_watch() {
+  sse_actor=$1
+  sse_name=$2
+  sse_code=$(room_code)
+  sse_cookie=$(actor_cookie "$sse_actor")
+  curl -sS -N --max-time 10 -D "$RUN_DIR/evidence/$sse_name.headers" -o "$RUN_DIR/evidence/$sse_name.body" \
+    -b "$sse_cookie" "$URL/room/$sse_code/events" 2> "$RUN_DIR/evidence/$sse_name.stderr" &
+  SSE_PID=$!
+}
+
+stop_sse_watch() {
+  if [ -n "${SSE_PID:-}" ] && kill -0 "$SSE_PID" 2>/dev/null; then
+    kill "$SSE_PID"
+    wait "$SSE_PID" 2>/dev/null || true
+  fi
+  SSE_PID=
+}
+
+command=${1:-help}
+case "$command" in
+  help|-h|--help)
+    usage
+    ;;
+  start)
+    require_run_dir "${2:-}"
+    port=${3:-}
+    case "$port" in *[!0-9]*|'') fail 'port must be numeric' ;; esac
+    [ ! -e "$RUN_DIR/pid" ] || fail 'run directory already has process state'
+    mkdir -p "$RUN_DIR/evidence"
+    URL="http://127.0.0.1:$port"
+    printf '%s\n' "$URL" > "$RUN_DIR/url"
+    PID=$$
+    printf '%s\n' "$PID" > "$RUN_DIR/pid"
+    printf '%s\n' 'vite.verify.config.ts' > "$RUN_DIR/process-marker"
+    printf 'STARTING %s pid=%s; keep this session open\n' "$URL" "$PID"
+    cd "$REPO_ROOT"
+    exec npm exec vite -- --config .agents/skills/verify-qwixx-online/vite.verify.config.ts --host 127.0.0.1 --port "$port" --strictPort >> "$RUN_DIR/server.log" 2>&1
+    ;;
+  doctor)
+    require_started "${2:-}"
+    kill -0 "$PID" 2>/dev/null || fail 'recorded process is not alive'
+    [ "$(cat "$RUN_DIR/process-marker" 2>/dev/null || true)" = 'vite.verify.config.ts' ] || fail 'process marker is invalid'
+    attempts=0
+    while ! curl -sS -D "$RUN_DIR/evidence/doctor.headers" -o "$RUN_DIR/evidence/home.html" "$URL/" 2>/dev/null; do
+      attempts=$((attempts + 1))
+      [ "$attempts" -lt 100 ] || fail 'verification server did not become ready'
+      kill -0 "$PID" 2>/dev/null || fail 'recorded process exited before becoming ready'
+      sleep 0.1
+    done
+    expect_status "$RUN_DIR/evidence/doctor.headers" 200
+    expect_text "$RUN_DIR/evidence/home.html" 'Qwixx Online'
+    expect_text "$RUN_DIR/evidence/home.html" 'Nowy pokój'
+    expect_text "$RUN_DIR/evidence/home.html" 'Dołącz do gry'
+    printf 'HEALTHY %s pid=%s\n' "$URL" "$PID"
+    ;;
+  create)
+    require_started "${2:-}"
+    actor=${3:-}; nickname=${4:-}
+    [ -n "$actor" ] && [ -n "$nickname" ] || fail 'create requires actor and nickname'
+    cookie=$(actor_cookie "$actor")
+    curl -sS -D "$RUN_DIR/evidence/$actor-create.headers" -o "$RUN_DIR/evidence/$actor-create.body" -c "$cookie" -H 'accept: text/html' --data-urlencode "nickname=$nickname" "$URL/?/create"
+    expect_status "$RUN_DIR/evidence/$actor-create.headers" 303
+    location=$(awk 'BEGIN { IGNORECASE=1 } /^location:/ { sub(/\r$/, ""); print $2 }' "$RUN_DIR/evidence/$actor-create.headers" | tail -n 1)
+    code=${location##*/}
+    printf '%s' "$code" | grep -Eq '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$' || fail "invalid room redirect: $location"
+    printf '%s\n' "$code" > "$RUN_DIR/room-code.txt"
+    render_room "$actor" "$actor-lobby"
+    expect_text "$RUN_DIR/evidence/$actor-lobby.html" 'Zbieramy skład.'
+    expect_text "$RUN_DIR/evidence/$actor-lobby.html" "$nickname (Ty)"
+    expect_text "$RUN_DIR/evidence/$actor-lobby.html" 'Rozpocznij grę'
+    printf 'create-room actor=%s code=%s result=PASS\n' "$actor" "$code" >> "$RUN_DIR/run-notes.txt"
+    printf 'CREATED %s\n' "$code"
+    ;;
+  join-code|join-link)
+    require_started "${2:-}"
+    actor=${3:-}; nickname=${4:-}
+    [ -n "$actor" ] && [ -n "$nickname" ] || fail "$command requires actor and nickname"
+    joined_actor=$actor
+    code=$(room_code); cookie=$(actor_cookie "$joined_actor")
+    if [ "$command" = 'join-link' ]; then
+      curl -sS -D "$RUN_DIR/evidence/$joined_actor-invitation.headers" -o "$RUN_DIR/evidence/$joined_actor-invitation.html" "$URL/room/$code?nickname=$nickname"
+      expect_status "$RUN_DIR/evidence/$joined_actor-invitation.headers" 200
+      expect_text "$RUN_DIR/evidence/$joined_actor-invitation.html" 'Zaproszenie do pokoju'
+      expect_text "$RUN_DIR/evidence/$joined_actor-invitation.html" "$code"
+      join_url="$URL/room/$code?/join"
+    else
+      join_url="$URL/?/join"
+    fi
+    curl -sS -D "$RUN_DIR/evidence/anonymous-events.headers" -o "$RUN_DIR/evidence/anonymous-events.body" \
+      "$URL/room/$code/events"
+    expect_status "$RUN_DIR/evidence/anonymous-events.headers" 401
+    trap 'stop_sse_watch' EXIT
+    start_sse_watch host 'host-join-events'
+    wait_for_text "$RUN_DIR/evidence/host-join-events.body" 'event: connected'
+    expect_status "$RUN_DIR/evidence/host-join-events.headers" 200
+    grep -Fiq -- 'content-type: text/event-stream' "$RUN_DIR/evidence/host-join-events.headers" \
+      || fail 'room event stream did not return text/event-stream'
+    curl -sS -D "$RUN_DIR/evidence/$joined_actor-join.headers" -o "$RUN_DIR/evidence/$joined_actor-join.body" -c "$cookie" -H 'accept: text/html' --data-urlencode "code=$code" --data-urlencode "nickname=$nickname" "$join_url"
+    expect_status "$RUN_DIR/evidence/$joined_actor-join.headers" 303
+    wait_for_text "$RUN_DIR/evidence/host-join-events.body" 'event: room-changed'
+    stop_sse_watch
+    trap - EXIT
+    render_room "$joined_actor" "$joined_actor-after-join"
+    expect_text "$RUN_DIR/evidence/$joined_actor-after-join.html" "$nickname (Ty)"
+    expect_text "$RUN_DIR/evidence/$joined_actor-after-join.html" 'Przy stole · 2/5'
+    render_room host 'host-after-guest'
+    expect_text "$RUN_DIR/evidence/host-after-guest.html" "$nickname"
+    expect_text "$RUN_DIR/evidence/host-after-guest.html" 'Przy stole · 2/5'
+    printf 'join-and-rejoin entry=%s actor=%s code=%s sse=connected,room-changed result=PASS\n' "$command" "$joined_actor" "$code" >> "$RUN_DIR/run-notes.txt"
+    printf 'JOINED %s\n' "$code"
+    ;;
+  rejoin)
+    require_started "${2:-}"
+    actor=${3:-}; [ -n "$actor" ] || fail 'rejoin requires actor'
+    render_room "$actor" "$actor-rejoin"
+    expect_text "$RUN_DIR/evidence/$actor-rejoin.html" '(Ty)'
+    expect_text "$RUN_DIR/evidence/$actor-rejoin.html" 'Przy stole · 2/5'
+    printf 'join-and-rejoin rejoin actor=%s result=PASS\n' "$actor" >> "$RUN_DIR/run-notes.txt"
+    printf 'REJOINED %s\n' "$actor"
+    ;;
+  play-turn)
+    require_started "${2:-}"
+    host=${3:-}; guest=${4:-}
+    [ -n "$host" ] && [ -n "$guest" ] || fail 'play-turn requires host and guest actors'
+    code=$(room_code); host_cookie=$(actor_cookie "$host")
+    curl -sS -D "$RUN_DIR/evidence/game-start.headers" -o "$RUN_DIR/evidence/game-start.body" -b "$host_cookie" -c "$host_cookie" -H 'accept: text/html' --data '' "$URL/room/$code?/start"
+    expect_status "$RUN_DIR/evidence/game-start.headers" 303
+    render_room "$host" 'host-turn1'; render_room "$guest" 'guest-turn1'
+    expect_text "$RUN_DIR/evidence/host-turn1.html" 'Tura 1'
+    expect_text "$RUN_DIR/evidence/host-turn1.html" 'Wspólna decyzja'
+    expect_text "$RUN_DIR/evidence/guest-turn1.html" 'Wspólna decyzja'
+    post_json "$host" 'host-pass-white' '{"type":"PASS_WHITE"}'
+    expect_status "$RUN_DIR/evidence/host-pass-white.headers" 200
+    render_room "$host" 'host-waiting-white'
+    expect_text "$RUN_DIR/evidence/host-waiting-white.html" 'Twoja decyzja jest zapisana.'
+    post_json "$guest" 'guest-pass-white' '{"type":"PASS_WHITE"}'
+    expect_status "$RUN_DIR/evidence/guest-pass-white.headers" 200
+    render_room "$host" 'host-colored-phase'
+    expect_text "$RUN_DIR/evidence/host-colored-phase.html" 'Decyzja aktywnego gracza'
+    post_json "$guest" 'guest-illegal-color' '{"type":"PASS_COLOR"}'
+    expect_status "$RUN_DIR/evidence/guest-illegal-color.headers" 409
+    post_json "$host" 'host-pass-color' '{"type":"PASS_COLOR"}'
+    expect_status "$RUN_DIR/evidence/host-pass-color.headers" 200
+    render_room "$host" 'host-turn2'; render_room "$guest" 'guest-turn2'
+    expect_text "$RUN_DIR/evidence/host-turn2.html" 'Tura 2'
+    expect_text "$RUN_DIR/evidence/host-turn2.html" 'Wspólna decyzja'
+    expect_text "$RUN_DIR/evidence/host-turn2.html" '>-5<'
+    expect_text "$RUN_DIR/evidence/guest-turn2.html" 'Tura 2'
+    expect_text "$RUN_DIR/evidence/guest-turn2.html" 'Wspólna decyzja'
+    printf 'start-and-play actors=%s,%s turn=2 host-score=-5 result=PASS\n' "$host" "$guest" >> "$RUN_DIR/run-notes.txt"
+    printf 'TURN_COMPLETE 2\n'
+    ;;
+  cleanup)
+    require_started "${2:-}"
+    if kill -0 "$PID" 2>/dev/null; then
+      kill "$PID"
+      attempts=0
+      while kill -0 "$PID" 2>/dev/null && [ "$attempts" -lt 50 ]; do attempts=$((attempts + 1)); sleep 0.1; done
+      kill -0 "$PID" 2>/dev/null && fail 'server did not stop after termination request'
+    fi
+    rm -f "$RUN_DIR/pid" "$RUN_DIR/process-marker"
+    if [ ! -s "$RUN_DIR/evidence/home.html" ] && [ -s "$RUN_DIR/server.log" ]; then
+      cp "$RUN_DIR/server.log" "$RUN_DIR/evidence/startup-failure.log"
+    fi
+    if [ ! -s "$RUN_DIR/evidence/home.html" ] && [ ! -s "$RUN_DIR/evidence/startup-failure.log" ]; then
+      fail 'successful page evidence or startup failure evidence is missing after cleanup'
+    fi
+    printf 'CLEANED evidence-preserved=%s/evidence\n' "$RUN_DIR"
+    ;;
+  *) usage >&2; fail "unknown command: $command" ;;
+esac

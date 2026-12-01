@@ -13,6 +13,44 @@ async function roomWithGuest(service: RoomService, host: string, guest: string) 
 }
 
 describe('multiplayer rooms', () => {
+  it('subscribes to Supabase room and participant changes and removes the channel', async () => {
+    const listeners: Array<() => void> = [];
+    let updateStatus: ((status: string) => void) | undefined;
+    const channel = {
+      on: vi.fn((_type, _filter, listener: () => void) => {
+        listeners.push(listener);
+        return channel;
+      }),
+      subscribe: vi.fn((listener: (status: string) => void) => {
+        updateStatus = listener;
+        listener('SUBSCRIBED');
+        return channel;
+      }),
+    };
+    const client = {
+      channel: vi.fn(() => channel),
+      removeChannel: vi.fn().mockResolvedValue('ok'),
+    };
+    const repository = new SupabaseRoomRepository(client as unknown as SupabaseClient);
+    const onChange = vi.fn();
+    const onDisconnect = vi.fn();
+
+    const unwatch = await repository.watchRoom('room-id', onChange, onDisconnect);
+    expect(channel.on).toHaveBeenNthCalledWith(1, 'postgres_changes', {
+      event: 'UPDATE', schema: 'public', table: 'rooms', filter: 'id=eq.room-id',
+    }, expect.any(Function));
+    expect(channel.on).toHaveBeenNthCalledWith(2, 'postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'room_participants', filter: 'room_id=eq.room-id',
+    }, expect.any(Function));
+
+    listeners.forEach((listener) => listener());
+    expect(onChange).toHaveBeenCalledTimes(2);
+    updateStatus?.('CHANNEL_ERROR');
+    expect(onDisconnect).toHaveBeenCalledOnce();
+    await unwatch();
+    expect(client.removeChannel).toHaveBeenCalledWith(channel);
+  });
+
   it('sends a sanitized public state to Supabase when starting and updating a game', async () => {
     const rpc = vi.fn()
       .mockResolvedValueOnce({ data: true, error: null })
@@ -50,6 +88,23 @@ describe('multiplayer rooms', () => {
 
     await expect(service.getView(first.code, { ...first.credential, secret: 'forged' }))
       .rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('notifies an authenticated room watcher after successful changes until it unsubscribes', async () => {
+    const service = new RoomService(new MemoryRoomRepository());
+    const room = await service.createRoom('Ada');
+    const onChange = vi.fn();
+    const unwatch = await service.watchRoom(room.code, room.credential, onChange, vi.fn());
+    const guestCredential = await service.joinRoom(room.code, 'Bruno');
+    await service.startGame(room.code, room.credential);
+
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await expect(service.submitAction(room.code, guestCredential, { type: 'PASS_COLOR' })).rejects.toThrow();
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    await unwatch();
+    await service.submitAction(room.code, room.credential, { type: 'PASS_WHITE' });
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('allows 2-5 players, rejects late joins, and only lets the host start', async () => {

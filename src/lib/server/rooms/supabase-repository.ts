@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
 
 import type { GameState } from '../../../engine/index.js';
 import type {
@@ -141,5 +142,45 @@ export class SupabaseRoomRepository implements RoomRepository {
     });
     if (error) throw error;
     return data === null ? null : Number(data);
+  }
+
+  async watchRoom(
+    roomId: string,
+    onChange: () => void,
+    onDisconnect: () => void,
+  ): Promise<() => Promise<void>> {
+    const channel = this.client
+      .channel(`room-events:${roomId}:${randomUUID()}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` },
+        onChange,
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'room_participants', filter: `room_id=eq.${roomId}` },
+        onChange,
+      );
+
+    let subscribed = false;
+    await new Promise<void>((resolve, reject) => {
+      channel.subscribe((status, error) => {
+        if (status === 'SUBSCRIBED') {
+          subscribed = true;
+          resolve();
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (subscribed) onDisconnect();
+          else reject(error ?? new Error(`Room Realtime subscription failed: ${status}`));
+        }
+      });
+    }).catch(async (error: unknown) => {
+      await this.client.removeChannel(channel);
+      throw error;
+    });
+
+    return async () => {
+      await this.client.removeChannel(channel);
+    };
   }
 }

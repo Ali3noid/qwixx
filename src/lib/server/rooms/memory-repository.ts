@@ -9,6 +9,11 @@ import type { GameState } from '../../../engine/index.js';
 
 export class MemoryRoomRepository implements RoomRepository {
   private readonly rooms = new Map<string, RoomSnapshot>();
+  private readonly roomWatchers = new Map<string, Set<() => void>>();
+
+  private notifyRoom(roomId: string): void {
+    for (const watcher of this.roomWatchers.get(roomId) ?? []) watcher();
+  }
 
   async createRoom(input: NewRoom): Promise<boolean> {
     if ([...this.rooms.values()].some((snapshot) => snapshot.room.code === input.room.code)) return false;
@@ -34,6 +39,7 @@ export class MemoryRoomRepository implements RoomRepository {
     }
     const seated = { ...participant, seat: snapshot.participants.length };
     this.rooms.set(participant.roomId, { ...snapshot, participants: [...snapshot.participants, seated] });
+    this.notifyRoom(participant.roomId);
     return 'joined' as const;
   }
 
@@ -54,6 +60,7 @@ export class MemoryRoomRepository implements RoomRepository {
       room: { ...snapshot.room, status: 'in_game' },
       game: { roomId, version: 1, state: structuredClone(state) },
     });
+    this.notifyRoom(roomId);
     return true;
   }
 
@@ -71,6 +78,17 @@ export class MemoryRoomRepository implements RoomRepository {
       room: { ...snapshot.room, status },
       game: { roomId, version, state: structuredClone(state) },
     });
+    this.notifyRoom(roomId);
     return version;
+  }
+
+  async watchRoom(roomId: string, onChange: () => void, _onDisconnect: () => void): Promise<() => void> {
+    const watchers = this.roomWatchers.get(roomId) ?? new Set<() => void>();
+    watchers.add(onChange);
+    this.roomWatchers.set(roomId, watchers);
+    return () => {
+      watchers.delete(onChange);
+      if (watchers.size === 0) this.roomWatchers.delete(roomId);
+    };
   }
 }

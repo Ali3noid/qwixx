@@ -56,6 +56,11 @@ export interface RoomRepository {
     state: GameState,
     status: RoomStatus,
   ): Promise<number | null>;
+  watchRoom(
+    roomId: string,
+    onChange: () => void,
+    onDisconnect: () => void,
+  ): Promise<() => void | Promise<void>>;
 }
 
 export interface ParticipantCredential {
