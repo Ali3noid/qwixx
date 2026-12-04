@@ -145,5 +145,14 @@
   .layout { display: grid; gap: 1.2rem; grid-template-columns: 240px minmax(0, 1fr); margin-top: 1.3rem; } aside, .lobby, .status, .dice { background: #151a18e8; border: 1px solid #303835; border-radius: 15px; padding: 1.1rem; } aside { align-self: start; } .players { display: grid; gap: .45rem; } .players > div { align-items: center; border-radius: 9px; display: grid; gap: .55rem; grid-template-columns: auto 1fr auto; padding: .55rem; } .players > div.active { background: #285143; } .players > div.me { outline: 1px dashed #77837e; } .avatar { background: #e7eeeb; border-radius: 50%; color: #193025; display: grid; height: 1.8rem; place-items: center; width: 1.8rem; } .players strong { font-size: .75rem; }
   .lobby { min-height: 430px; padding: clamp(2rem, 7vw, 6rem); } .lobby h1 { font-size: clamp(3rem, 8vw, 7rem); letter-spacing: -.07em; margin: .5rem 0; } .lobby > p:not(.eyebrow) { color: #9ba6a1; line-height: 1.6; max-width: 570px; } .lobby form { margin-top: 2rem; } .waiting { border-left: 3px solid #f2c735; padding-left: .8rem; }
   .game { min-width: 0; } .status { align-items: center; display: flex; justify-content: space-between; margin-bottom: .8rem; } .status h2 { margin: 0; } .status p:not(.eyebrow) { color: #929d98; margin: .35rem 0 0; } .actions { display: flex; gap: .5rem; } .dice { display: flex; gap: .5rem; margin-bottom: .8rem; } .die { border-radius: 8px; box-shadow: 0 3px 0 #0008; display: grid; font-size: 1.15rem; font-weight: 900; height: 2.2rem; place-items: center; width: 2.2rem; } .white { background: #f2f5f3; color: #111; } .red { background: #ff3441; } .yellow { background: #f4c31e; color: #342800; } .green { background: #00a850; } .blue { background: #2463df; } .error { color: #ff7d82; font-weight: 800; }
-  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .status { align-items: stretch; flex-direction: column; gap: 1rem; } .room-header { flex-wrap: wrap; } }
+  @media (max-width: 760px) {
+    .room-page { padding: .75rem; }
+    .layout { grid-template-columns: 1fr; margin-top: .75rem; }
+    .game { order: -1; }
+    .status { align-items: stretch; flex-direction: column; gap: .65rem; padding: .8rem; }
+    .status h2 { font-size: 1.15rem; }
+    .status p:not(.eyebrow) { font-size: .85rem; }
+    .room-header { flex-wrap: wrap; }
+    .dice { padding: .7rem; }
+  }
 </style>

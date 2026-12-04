@@ -139,4 +139,27 @@
   .penalty-box { border: 1px solid #555e5b; border-radius: 6px; color: transparent; display: inline-grid; height: 1.5rem; place-items: center; width: 1.5rem; }
   .penalty-box.penalty { background: #ff3442; border-color: #ff3442; color: white; }
   @media (max-width: 900px) { .board { overflow-x: auto; } }
+  @media (max-width: 760px) {
+    .board { border-radius: 14px; padding: .5rem; }
+    h2 { font-size: 1rem; }
+    .eyebrow { font-size: .58rem; }
+    .score { font-size: 1rem; }
+    .rows { gap: .38rem; margin: .65rem 0; min-width: 0; }
+    .score-row { border-radius: 10px; gap: .2rem; grid-template-columns: minmax(0, 1fr) 1.55rem; padding: .28rem .3rem; }
+    .row-arrow { display: none; }
+    .cells { gap: clamp(.1rem, .65vw, .22rem); grid-template-columns: repeat(11, minmax(1.5rem, 1fr)) minmax(1.5rem, 1fr); min-width: 0; }
+    .cells button { border-radius: clamp(4px, 1.5vw, 8px); font-size: clamp(.65rem, 3vw, .9rem); min-height: 1.5rem; }
+    .cells button.legal { box-shadow: 0 0 0 1px #101513, 0 0 0 2px #fff; outline: 0; transform: none; }
+    .cells button.skipped::after { height: .14rem; left: .15rem; right: .15rem; }
+    .lock svg { height: 1rem; width: 1rem; }
+    .row-score strong { font-size: .82rem; }
+    .row-score span { display: none; }
+    .choice-picker { margin: 0 0 .65rem; padding: .5rem; }
+    footer { gap: .4rem; padding-top: .55rem; }
+    .penalty-box { height: 1.25rem; width: 1.25rem; }
+  }
+  @media (max-width: 400px) {
+    .score-row { grid-template-columns: minmax(0, 1fr); min-width: 19.75rem; }
+    .row-score { display: none; }
+  }
 </style>
