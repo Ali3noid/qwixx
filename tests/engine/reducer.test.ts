@@ -189,6 +189,23 @@ describe('turn flow, penalties, and invariants', () => {
     ]);
   });
 
+  it('offers one colored mark when both white dice have the same value', () => {
+    let state = roll(createGame(['a', 'b']), {
+      white1: 1,
+      white2: 1,
+      colors: { red: 1, yellow: 2, green: 3, blue: 4 },
+    });
+    state = applyAction(state, { type: 'PASS_WHITE', playerId: 'a' });
+    state = applyAction(state, { type: 'PASS_WHITE', playerId: 'b' });
+
+    const redActions = getLegalActions(state, 'a').filter(
+      (action) => action.type === 'MARK_COLOR' && action.row === 'red',
+    );
+    expect(redActions).toEqual([
+      { type: 'MARK_COLOR', playerId: 'a', row: 'red', whiteDie: 1 },
+    ]);
+  });
+
   it('awards exactly one penalty after passing both phases', () => {
     let state = roll(createGame(['a', 'b']));
     state = applyAction(state, { type: 'PASS_WHITE', playerId: 'a' });

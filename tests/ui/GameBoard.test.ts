@@ -86,7 +86,7 @@ describe('GameBoard', () => {
     expect(screen.getByRole('button', { name: 'Czerwony 2' }).classList.contains('marked')).toBe(true);
   });
 
-  it('asks which white die to use when both actions target one cell', async () => {
+  it('submits immediately when equal white dice target the same cell', async () => {
     let state = applyAction(createGame(['a', 'b']), { type: 'ROLL', dice: ROLL });
     state = applyAction(state, { type: 'PASS_WHITE', playerId: 'a' });
     state = applyAction(state, { type: 'PASS_WHITE', playerId: 'b' });
@@ -101,11 +101,9 @@ describe('GameBoard', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Czerwony 2' }));
 
-    expect(select).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Biała kość 1' })).not.toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Biała kość 2' }));
     expect(select).toHaveBeenCalledWith({
-      type: 'MARK_COLOR', playerId: 'a', row: 'red', whiteDie: 2,
+      type: 'MARK_COLOR', playerId: 'a', row: 'red', whiteDie: 1,
     });
+    expect(screen.queryByRole('group', { name: 'Wybór białej kości' })).toBeNull();
   });
 });

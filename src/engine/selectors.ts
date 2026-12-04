@@ -36,10 +36,13 @@ export function getLegalActions(
   }
 
   const actions: PlayerAction[] = [];
+  const whiteDice = state.dice.white1 === state.dice.white2
+    ? ([1] as const)
+    : ([1, 2] as const);
   for (const row of ROW_COLORS) {
     const colorValue = state.dice.colors[row];
     if (colorValue === undefined || state.lockedRows.includes(row)) continue;
-    for (const whiteDie of [1, 2] as const) {
+    for (const whiteDie of whiteDice) {
       const whiteValue =
         whiteDie === 1 ? state.dice.white1 : state.dice.white2;
       if (canMarkValue(player, row, whiteValue + colorValue, state.lockedRows)) {
